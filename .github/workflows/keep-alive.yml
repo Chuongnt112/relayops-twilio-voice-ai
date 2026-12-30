@@ -13,3 +13,4 @@ jobs:
       - name: Ping RelayOps health endpoint
         run: |
           curl --fail --silent --show-error --max-time 25 "${{ vars.RELAYOPS_HEALTH_URL }}"
+
