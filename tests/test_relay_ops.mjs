@@ -5,14 +5,33 @@ import { AppConfig } from '../src/config.js'
 import { IncidentStore } from '../src/domain/incidentStore.js'
 import { VoiceSpeechSanitizer } from '../src/domain/speechSanitizer.js'
 import { buildRelayOpsServer } from '../src/main.js'
+import { OutboundCallGuard } from '../src/security/outboundCallGuard.js'
 import { TwilioSignatureValidator } from '../src/security/twilioSignature.js'
 
 class RelayOpsIntegrationTestSuite {
   async runAll() {
     await this._testTwilioSignatureValidation()
+    await this._testOutboundCallGuardRateLimitAndPasscode()
     await this._testSpeechSanitizerStripsMarkdown()
     await this._testLiveHttpTwimlAndConversationRelayFlow()
     console.log('ALL RELAYOPS TWILIO VOICE AI TESTS PASSED')
+  }
+
+  async _testOutboundCallGuardRateLimitAndPasscode() {
+    let fakeNow = 1000000
+    const guard = new OutboundCallGuard({
+      passcode: 'judge-demo-2027',
+      maxPerHour: 2,
+      maxPerDay: 5,
+      clock: () => fakeNow
+    })
+    assert.equal(guard.requiresPasscode(), true)
+    assert.equal(guard.authorize('wrong-pass').statusCode, 401)
+    assert.equal(guard.authorize('judge-demo-2027').allowed, true)
+    assert.equal(guard.authorize('judge-demo-2027').allowed, true)
+    assert.equal(guard.authorize('judge-demo-2027').statusCode, 429)
+    fakeNow += 61 * 60 * 1000
+    assert.equal(guard.authorize('judge-demo-2027').allowed, true)
   }
 
   async _testTwilioSignatureValidation() {
@@ -45,7 +64,9 @@ class RelayOpsIntegrationTestSuite {
       PORT: '0',
       PUBLIC_DOMAIN: 'relayops.example.com',
       TWILIO_AUTH_TOKEN: 'secret_123',
-      TWILIO_VALIDATE_SIGNATURE: 'true'
+      TWILIO_VALIDATE_SIGNATURE: 'true',
+      OUTBOUND_PASSCODE: 'demo-key',
+      OUTBOUND_MAX_PER_HOUR: '2'
     })
     const { server, incidentStore } = buildRelayOpsServer({
       config,
@@ -61,6 +82,7 @@ class RelayOpsIntegrationTestSuite {
       const health = await healthRes.json()
       assert.equal(health.status, 'ok')
       assert.equal(health.openIncidents, 2)
+      assert.equal(health.outboundPasscodeRequired, true)
 
       // 2. TwiML signature enforcement + ConversationRelay XML check
       const unsignedRes = await fetch(`http://127.0.0.1:${port}/twiml`, { method: 'POST' })
@@ -81,7 +103,41 @@ class RelayOpsIntegrationTestSuite {
       const xml = await signedRes.text()
       assert.equal(xml.includes('<ConversationRelay'), true)
       assert.equal(xml.includes('wss://relayops.example.com/ws/relay'), true)
-      assert.equal(xml.includes('interruptible="true"'), true)
+      assert.equal(xml.includes('action="https://relayops.example.com/twiml/handoff"'), true)
+      assert.equal(xml.includes('interruptible="any"'), true)
+
+      // 2b. ConversationRelay handoff action webhook check
+      const handoffParams = {
+        CallSid: 'CA999',
+        HandoffData: JSON.stringify({ reason: 'dtmf_zero_handoff', activeIncidentId: 'INC-1003' })
+      }
+      const handoffSig = validator.computeSignature('https://relayops.example.com/twiml/handoff', handoffParams)
+      const handoffRes = await fetch(`http://127.0.0.1:${port}/twiml/handoff`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'X-Twilio-Signature': handoffSig
+        },
+        body: new URLSearchParams(handoffParams).toString()
+      })
+      assert.equal(handoffRes.status, 200)
+      const handoffXml = await handoffRes.text()
+      assert.equal(handoffXml.includes('INC-1003'), true)
+
+      // 2c. Outbound passcode enforcement check
+      const blockedOutbound = await fetch(`http://127.0.0.1:${port}/api/calls/outbound`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: '+14155550199', passcode: 'bad' })
+      })
+      assert.equal(blockedOutbound.status, 401)
+
+      const allowedOutbound = await fetch(`http://127.0.0.1:${port}/api/calls/outbound`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ to: '+14155550199', passcode: 'demo-key' })
+      })
+      assert.equal(allowedOutbound.status, 200)
 
       // 3. Live ConversationRelay WebSocket flow: outage -> probe -> SSRF block -> DTMF -> barge-in -> handoff
       await this._exerciseWebSocketConversation(port, incidentStore)
@@ -108,12 +164,15 @@ class RelayOpsIntegrationTestSuite {
       assert.equal(turn1.text.includes('incident 1 0 0 3'), true)
       assert.equal(incidentStore.findById('INC-1003')?.severity, 'SEV-1')
 
-      // Turn 2: Live HTTPS Probe
+      // Turn 2: Multi-part partial prompt buffering + Live HTTPS Probe
+      ws.send(JSON.stringify({ type: 'prompt', voicePrompt: 'Can you probe', last: false }))
       const turn2 = await this._sendAndCollectUtterance(ws, {
         type: 'prompt',
-        voicePrompt: 'Can you probe example.com right now?'
+        voicePrompt: 'example.com right now?',
+        last: true
       })
       assert.equal(turn2.text.includes('HTTP 200'), true)
+      assert.equal(turn2.interruptibleSeen, true)
 
       // Turn 3: SSRF Guard blocks internal host
       const turn3 = await this._sendAndCollectUtterance(ws, {
@@ -140,15 +199,19 @@ class RelayOpsIntegrationTestSuite {
   _sendAndCollectUtterance(ws, frame) {
     return new Promise((resolve, reject) => {
       let text = ''
+      let interruptibleSeen = false
       const timer = setTimeout(() => reject(new Error('Timed out waiting for ConversationRelay response')), 4000)
       const listener = (raw) => {
         const msg = JSON.parse(String(raw))
         if (msg.type === 'text') {
           text += msg.token || ''
+          if (msg.interruptible === true) {
+            interruptibleSeen = true
+          }
           if (msg.last) {
             clearTimeout(timer)
             ws.off('message', listener)
-            resolve({ text })
+            resolve({ text, interruptibleSeen })
           }
         }
       }

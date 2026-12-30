@@ -29,6 +29,10 @@
         <strong id="bargeInMetric">0</strong>
       </div>
       <div class="metric-chip">
+        <span class="metric-label">Live Hotline</span>
+        <strong id="hotlineBadge">Simulator</strong>
+      </div>
+      <div class="metric-chip">
         <span class="metric-label">Active Calls</span>
         <strong id="activeCallsMetric">0</strong>
       </div>
@@ -102,6 +106,7 @@
         </p>
         <form id="outboundForm" class="outbound-form">
           <input id="outboundPhone" type="tel" placeholder="+14155550100" required />
+          <input id="outboundPasscode" type="password" placeholder="Passcode (if set)" autocomplete="off" />
           <button type="submit" class="btn btn-primary">Place Call</button>
         </form>
         <pre id="outboundStatus" class="status-box">Ready. Webhook: POST /twiml</pre>

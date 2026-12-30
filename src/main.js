@@ -8,6 +8,7 @@ import { DeterministicVoiceGateway } from './llm/deterministicGateway.js'
 import { OpenAiCompatibleLlmGateway } from './llm/streamingLlmGateway.js'
 import { ConversationRelayOrchestrator } from './relay/conversationOrchestrator.js'
 import { TwimlResponseBuilder } from './relay/twimlBuilder.js'
+import { OutboundCallGuard } from './security/outboundCallGuard.js'
 import { PublicUrlGuard } from './security/ssrfGuard.js'
 import { TwilioSignatureValidator } from './security/twilioSignature.js'
 import { TelemetryEventHub } from './server/eventHub.js'
@@ -46,10 +47,18 @@ export function buildRelayOpsServer(overrides = {}) {
     speechSanitizer,
     eventHub
   })
+  const outboundCallGuard =
+    overrides.outboundCallGuard ||
+    new OutboundCallGuard({
+      passcode: config.outboundPasscode,
+      maxPerHour: config.outboundMaxPerHour,
+      maxPerDay: config.outboundMaxPerDay
+    })
   const server = new RelayHttpServer({
     config,
     twimlBuilder: new TwimlResponseBuilder(config),
     signatureValidator: new TwilioSignatureValidator(config.twilioAuthToken),
+    outboundCallGuard,
     orchestrator,
     incidentStore,
     twilioRestClient: twilioClient,

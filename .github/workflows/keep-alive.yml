@@ -1,0 +1,15 @@
+name: Keep RelayOps Warm for Twilio Judging
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    if: ${{ vars.RELAYOPS_HEALTH_URL != '' }}
+    steps:
+      - name: Ping RelayOps health endpoint
+        run: |
+          curl --fail --silent --show-error --max-time 25 "${{ vars.RELAYOPS_HEALTH_URL }}"

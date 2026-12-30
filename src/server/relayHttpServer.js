@@ -12,6 +12,7 @@ export class RelayHttpServer {
     config,
     twimlBuilder,
     signatureValidator,
+    outboundCallGuard,
     orchestrator,
     incidentStore,
     twilioRestClient,
@@ -21,6 +22,7 @@ export class RelayHttpServer {
     this._config = config
     this._twiml = twimlBuilder
     this._validator = signatureValidator
+    this._outboundGuard = outboundCallGuard
     this._orchestrator = orchestrator
     this._incidents = incidentStore
     this._twilio = twilioRestClient
@@ -82,6 +84,8 @@ export class RelayHttpServer {
         service: 'relayops-twilio-voice-ai',
         llmMode: this._config.hasLlmCredentials() ? `remote:${this._config.llmModel}` : 'deterministic-zero-key',
         twilioLiveConfigured: this._config.hasTwilioCredentials(),
+        hotlineNumber: this._config.twilioPhoneNumber || '',
+        outboundPasscodeRequired: this._outboundGuard ? this._outboundGuard.requiresPasscode() : false,
         activeSessions: this._orchestrator.listActiveSessions().length,
         openIncidents: this._incidents.listOpen().length
       })
@@ -89,6 +93,10 @@ export class RelayHttpServer {
 
     if ((req.method === 'POST' || req.method === 'GET') && pathname === '/twiml') {
       return await this._handleTwimlWebhook(req, res, pathname)
+    }
+
+    if ((req.method === 'POST' || req.method === 'GET') && pathname === '/twiml/handoff') {
+      return await this._handleHandoffWebhook(req, res, pathname)
     }
 
     if (req.method === 'GET' && pathname === '/api/events') {
@@ -106,9 +114,14 @@ export class RelayHttpServer {
 
     if (req.method === 'POST' && pathname === '/api/calls/outbound') {
       const body = await this._readJsonBody(req)
-      const host = this._config.publicDomain || req.headers.host || `localhost:${this._config.port}`
-      const scheme = host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : 'https'
-      const webhookUrl = `${scheme}://${host.replace(/^https?:\/\//, '')}/twiml`
+      if (this._outboundGuard) {
+        const provided = body.passcode || req.headers['x-relayops-passcode'] || ''
+        const decision = this._outboundGuard.authorize(provided)
+        if (!decision.allowed) {
+          return this._sendJson(res, decision.statusCode, { error: decision.reason })
+        }
+      }
+      const webhookUrl = `${this._config.resolvePublicBaseUrl(req.headers.host || '')}/twiml`
       try {
         const result = await this._twilio.triggerOutboundCall(body.to, webhookUrl)
         return this._sendJson(res, 200, result)
@@ -157,6 +170,46 @@ export class RelayHttpServer {
     const xml = this._twiml.buildConversationRelayXml({
       requestHostHeader: req.headers.host || '',
       callerFrom: formParams.From || ''
+    })
+    res.writeHead(200, {
+      'Content-Type': 'text/xml; charset=utf-8',
+      ...this._corsHeaders()
+    })
+    res.end(xml)
+  }
+
+  async _handleHandoffWebhook(req, res, pathname) {
+    const rawBody = req.method === 'POST' ? await this._readRawBody(req) : ''
+    const formParams = Object.fromEntries(new URLSearchParams(rawBody))
+
+    if (this._config.validateSignature) {
+      const proto = req.headers['x-forwarded-proto'] || 'https'
+      const host = this._config.publicDomain || req.headers.host || ''
+      const fullUrl = `${proto}://${host}${pathname}`
+      const valid = this._validator.validate(fullUrl, formParams, req.headers['x-twilio-signature'])
+      if (!valid) {
+        return this._sendJson(res, 403, { error: 'Invalid X-Twilio-Signature' })
+      }
+    }
+
+    let handoffData = {}
+    if (formParams.HandoffData) {
+      try {
+        handoffData = JSON.parse(formParams.HandoffData)
+      } catch {
+        handoffData = { raw: formParams.HandoffData }
+      }
+    }
+
+    this._hub.broadcast('call.handoff', {
+      callSid: formParams.CallSid || handoffData.callSid || 'unknown',
+      handoffData,
+      timestamp: new Date().toISOString()
+    })
+
+    const xml = this._twiml.buildHandoffResponseXml({
+      handoffData,
+      oncallPhone: this._config.oncallEscalationPhone
     })
     res.writeHead(200, {
       'Content-Type': 'text/xml; charset=utf-8',

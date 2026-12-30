@@ -8,10 +8,11 @@ export class TwimlResponseBuilder {
   }
 
   /**
-   * Generate TwiML XML wiring the caller to ConversationRelay with barge-in and DTMF.
+   * Generate TwiML XML wiring the caller to ConversationRelay with barge-in, DTMF, and handoff action.
    */
   buildConversationRelayXml({ requestHostHeader, callerFrom = '', welcomeGreeting = null }) {
     const wsUrl = this._config.resolveRelayWebSocketUrl(requestHostHeader)
+    const handoffUrl = `${this._config.resolvePublicBaseUrl(requestHostHeader)}/twiml/handoff`
     const greeting =
       welcomeGreeting ||
       'RelayOps Dispatch, Maya speaking. Tell me what is happening, ask me to probe a domain, or press one for active incidents.'
@@ -19,10 +20,11 @@ export class TwimlResponseBuilder {
     const attributes = [
       `url="${this._escapeXml(wsUrl)}"`,
       `welcomeGreeting="${this._escapeXml(greeting)}"`,
+      'welcomeGreetingInterruptible="any"',
       `ttsProvider="${this._escapeXml(this._config.ttsProvider)}"`,
       `voice="${this._escapeXml(this._config.voice)}"`,
       `transcriptionProvider="${this._escapeXml(this._config.transcriptionProvider)}"`,
-      'interruptible="true"',
+      'interruptible="any"',
       'dtmfDetection="true"'
     ].join(' ')
 
@@ -33,10 +35,37 @@ export class TwimlResponseBuilder {
     return [
       '<?xml version="1.0" encoding="UTF-8"?>',
       '<Response>',
-      '  <Connect>',
+      `  <Connect action="${this._escapeXml(handoffUrl)}" method="POST">`,
       `    <ConversationRelay ${attributes}>${callerParam}`,
       '    </ConversationRelay>',
       '  </Connect>',
+      '</Response>'
+    ].join('\n')
+  }
+
+  /**
+   * Generate graceful TwiML executed after ConversationRelay emits an end/handoff frame.
+   */
+  buildHandoffResponseXml({ handoffData = {}, oncallPhone = '' }) {
+    const incidentId = String(handoffData.activeIncidentId || '').trim()
+    const incidentMention = incidentId ? ` regarding ${incidentId}` : ''
+    const hasValidOncall = /^\+[1-9]\d{6,14}$/.test(String(oncallPhone || '').trim())
+
+    if (hasValidOncall) {
+      return [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<Response>',
+        `  <Say>Connecting you to the on-call lead engineer${this._escapeXml(incidentMention)} now.</Say>`,
+        `  <Dial>${this._escapeXml(String(oncallPhone).trim())}</Dial>`,
+        '</Response>'
+      ].join('\n')
+    }
+
+    return [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      '<Response>',
+      `  <Say>Your escalation context${this._escapeXml(incidentMention)} has been logged to RelayOps Mission Control. The on-call lead has been paged. Goodbye.</Say>`,
+      '  <Hangup />',
       '</Response>'
     ].join('\n')
   }

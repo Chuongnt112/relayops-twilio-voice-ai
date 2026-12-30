@@ -21,18 +21,29 @@ export class AppConfig {
     this.llmModel = String(merged.LLM_MODEL || 'llama-3.3-70b-versatile').trim()
     this.llmApiKey = String(merged.LLM_API_KEY || '').trim()
     this.oncallEscalationPhone = String(merged.ONCALL_ESCALATION_PHONE || '').trim()
+    this.outboundPasscode = String(merged.OUTBOUND_PASSCODE || '').trim()
+    this.outboundMaxPerHour = Number(merged.OUTBOUND_MAX_PER_HOUR || 5)
+    this.outboundMaxPerDay = Number(merged.OUTBOUND_MAX_PER_DAY || 20)
     this.dataFilePath = path.resolve(String(merged.INCIDENTS_DATA_PATH || './data/incidents.json'))
+  }
+
+  /**
+   * Resolve normalized HTTP/HTTPS base URL for Twilio webhooks and action callbacks.
+   */
+  resolvePublicBaseUrl(requestHostHeader = '') {
+    const host = this.publicDomain || String(requestHostHeader || `localhost:${this.port}`)
+    const normalizedHost = host.replace(/^https?:\/\//, '').replace(/^wss?:\/\//, '').replace(/\/.*$/, '')
+    const isLocal = normalizedHost.startsWith('localhost') || normalizedHost.startsWith('127.0.0.1')
+    const scheme = isLocal ? 'http' : 'https'
+    return `${scheme}://${normalizedHost}`
   }
 
   /**
    * Resolve the public wss:// ConversationRelay WebSocket URL for TwiML.
    */
   resolveRelayWebSocketUrl(requestHostHeader = '') {
-    const host = this.publicDomain || String(requestHostHeader || `localhost:${this.port}`)
-    const normalizedHost = host.replace(/^https?:\/\//, '').replace(/^wss?:\/\//, '').replace(/\/.*$/, '')
-    const isLocal = normalizedHost.startsWith('localhost') || normalizedHost.startsWith('127.0.0.1')
-    const protocol = isLocal ? 'ws' : 'wss'
-    return `${protocol}://${normalizedHost}/ws/relay`
+    const baseUrl = this.resolvePublicBaseUrl(requestHostHeader)
+    return `${baseUrl.replace(/^http/, 'ws')}/ws/relay`
   }
 
   /**

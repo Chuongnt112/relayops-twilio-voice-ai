@@ -19,4 +19,9 @@ services:
         value: https://api.groq.com/openai/v1
       - key: LLM_MODEL
         value: llama-3.3-70b-versatile
-
+      - key: TWILIO_VALIDATE_SIGNATURE
+        value: "true"
+      - key: OUTBOUND_MAX_PER_HOUR
+        value: "5"
+      - key: OUTBOUND_MAX_PER_DAY
+        value: "20"

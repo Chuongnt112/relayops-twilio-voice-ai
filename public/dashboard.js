@@ -17,6 +17,7 @@ class RelayOpsDashboardController {
   _bindElements() {
     this._el = {
       llmMode: document.getElementById('llmModeBadge'),
+      hotline: document.getElementById('hotlineBadge'),
       latency: document.getElementById('latencyMetric'),
       bargeIns: document.getElementById('bargeInMetric'),
       activeCalls: document.getElementById('activeCallsMetric'),
@@ -34,6 +35,7 @@ class RelayOpsDashboardController {
       chkSpeak: document.getElementById('chkSpeak'),
       outboundForm: document.getElementById('outboundForm'),
       outboundPhone: document.getElementById('outboundPhone'),
+      outboundPasscode: document.getElementById('outboundPasscode'),
       outboundStatus: document.getElementById('outboundStatus'),
       dtmfButtons: Array.from(document.querySelectorAll('.dtmf-btn')),
       chipButtons: Array.from(document.querySelectorAll('.chip-btn'))
@@ -89,22 +91,65 @@ class RelayOpsDashboardController {
     const incData = await incRes.json()
     this._el.llmMode.textContent = health.llmMode
     this._el.activeCalls.textContent = String(health.activeSessions)
+    if (this._el.hotline) {
+      this._el.hotline.textContent = health.hotlineNumber || 'WebSocket Sim'
+    }
+    if (this._el.outboundPasscode) {
+      this._el.outboundPasscode.style.display = health.outboundPasscodeRequired ? '' : 'none'
+    }
     this._renderIncidents(incData.incidents || [])
   }
 
   _connectTelemetryStream() {
     const events = new EventSource('/api/events')
-    events.addEventListener('call.started', () => this._refreshHealthAndIncidents())
-    events.addEventListener('call.ended', () => this._refreshHealthAndIncidents())
+    events.addEventListener('call.started', (e) => {
+      const data = JSON.parse(e.data)
+      if (data.callSid && data.callSid !== this._callSid) {
+        this._clearEmptyTranscriptState()
+        this._appendBubble('system', `Live PSTN call connected (${data.callSid} from ${data.from})`)
+      }
+      this._refreshHealthAndIncidents()
+    })
+    events.addEventListener('call.ended', (e) => {
+      const data = JSON.parse(e.data)
+      if (data.callSid && data.callSid !== this._callSid) {
+        this._appendBubble('system', `Live PSTN call ended (${data.callSid})`)
+      }
+      this._refreshHealthAndIncidents()
+    })
     events.addEventListener('call.interrupted', (e) => {
       const data = JSON.parse(e.data)
       this._bargeInCount = Math.max(this._bargeInCount, Number(data.bargeInCount || 0))
       this._el.bargeIns.textContent = String(this._bargeInCount)
+      if (data.callSid && data.callSid !== this._callSid) {
+        this._appendBubble('system', `Caller barged in on live PSTN call (${data.callSid})`)
+      }
+    })
+    events.addEventListener('call.dtmf', (e) => {
+      const data = JSON.parse(e.data)
+      if (data.callSid && data.callSid !== this._callSid) {
+        this._appendBubble('system', `Live PSTN DTMF keypad pressed: ${data.digit}`)
+      }
+    })
+    events.addEventListener('call.handoff', (e) => {
+      const data = JSON.parse(e.data)
+      this._appendBubble('system', `ConversationRelay handoff executed (${data.callSid}): ${JSON.stringify(data.handoffData)}`)
+    })
+    events.addEventListener('transcript.caller', (e) => {
+      const data = JSON.parse(e.data)
+      if (data.callSid && data.callSid !== this._callSid && data.text) {
+        this._clearEmptyTranscriptState()
+        this._appendBubble('caller', `[PSTN] ${data.text}`)
+      }
     })
     events.addEventListener('transcript.agent', (e) => {
       const data = JSON.parse(e.data)
       if (data.latencyMs !== undefined) {
         this._el.latency.textContent = `${data.latencyMs} ms`
+      }
+      if (data.callSid && data.callSid !== this._callSid && data.text) {
+        this._clearEmptyTranscriptState()
+        this._appendBubble('agent', `[Maya] ${data.text}`)
       }
     })
     events.addEventListener('tool.executed', (e) => {
@@ -112,6 +157,13 @@ class RelayOpsDashboardController {
       this._appendToolTrace(data)
       this._refreshHealthAndIncidents()
     })
+  }
+
+  _clearEmptyTranscriptState() {
+    const empty = this._el.transcript.querySelector('.empty-state')
+    if (empty) {
+      empty.remove()
+    }
   }
 
   _startSimulatedCall(onConnected = null) {
@@ -252,11 +304,12 @@ class RelayOpsDashboardController {
 
   async _placeOutboundCall() {
     const phone = this._el.outboundPhone.value.trim()
+    const passcode = this._el.outboundPasscode ? this._el.outboundPasscode.value.trim() : ''
     this._el.outboundStatus.textContent = `Requesting outbound call to ${phone}...`
     const res = await fetch('/api/calls/outbound', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ to: phone })
+      body: JSON.stringify({ to: phone, passcode })
     })
     const payload = await res.json()
     this._el.outboundStatus.textContent = JSON.stringify(payload, null, 2)

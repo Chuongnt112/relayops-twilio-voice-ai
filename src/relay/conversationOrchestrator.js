@@ -26,42 +26,61 @@ export class ConversationRelayOrchestrator {
    */
   attachSocket(ws) {
     let session = null
+    let partialPromptBuffer = ''
 
     ws.on('message', async (rawData) => {
-      const payload = this._parseFrame(rawData)
-      if (!payload || !payload.type) {
-        return
-      }
+      try {
+        const payload = this._parseFrame(rawData)
+        if (!payload || !payload.type) {
+          return
+        }
 
-      if (payload.type === 'setup') {
-        session = this._handleSetup(payload)
-        return
-      }
+        if (payload.type === 'setup') {
+          session = this._handleSetup(payload)
+          return
+        }
 
-      if (!session) {
-        session = this._handleSetup({ callSid: `SIM-${Date.now()}`, from: 'browser-simulator' })
-      }
+        if (!session) {
+          session = this._handleSetup({ callSid: `SIM-${Date.now()}`, from: 'browser-simulator' })
+        }
 
-      if (payload.type === 'prompt') {
-        await this._handlePrompt(ws, session, payload)
-        return
-      }
+        if (payload.type === 'prompt') {
+          const chunk = String(payload.voicePrompt || '').trim()
+          if (payload.last === false) {
+            partialPromptBuffer = partialPromptBuffer ? `${partialPromptBuffer} ${chunk}` : chunk
+            return
+          }
+          const combined = partialPromptBuffer ? `${partialPromptBuffer} ${chunk}`.trim() : chunk
+          partialPromptBuffer = ''
+          await this._handlePrompt(ws, session, { ...payload, voicePrompt: combined })
+          return
+        }
 
-      if (payload.type === 'interrupt') {
-        this._handleInterrupt(session, payload)
-        return
-      }
+        if (payload.type === 'interrupt') {
+          partialPromptBuffer = ''
+          this._handleInterrupt(session, payload)
+          return
+        }
 
-      if (payload.type === 'dtmf') {
-        await this._handleDtmf(ws, session, payload)
-        return
-      }
+        if (payload.type === 'dtmf') {
+          await this._handleDtmf(ws, session, payload)
+          return
+        }
 
-      if (payload.type === 'error') {
+        if (payload.type === 'error') {
+          this._hub.broadcast('relay.error', {
+            callSid: session.callSid,
+            description: payload.description || 'Unknown ConversationRelay error'
+          })
+        }
+      } catch (error) {
         this._hub.broadcast('relay.error', {
-          callSid: session.callSid,
-          description: payload.description || 'Unknown ConversationRelay error'
+          callSid: session?.callSid || 'unknown',
+          description: error.message
         })
+        if (session) {
+          this._sendSpokenUtterance(ws, session, 'Sorry, I hit a quick glitch. Please repeat that.')
+        }
       }
     })
 
@@ -237,7 +256,7 @@ export class ConversationRelayOrchestrator {
   }
 
   _sendTextToken(ws, token, last) {
-    this._sendFrame(ws, { type: 'text', token, last })
+    this._sendFrame(ws, { type: 'text', token, last, interruptible: true })
   }
 
   _sendFrame(ws, payload) {
