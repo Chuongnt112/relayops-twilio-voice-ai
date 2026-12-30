@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: relayops-twilio-voice-ai
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: node src/main.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: TWILIO_TTS_PROVIDER
+        value: Google
+      - key: TWILIO_VOICE
+        value: en-US-Journey-F
+      - key: TWILIO_TRANSCRIPTION_PROVIDER
+        value: Deepgram
+      - key: LLM_BASE_URL
+        value: https://api.groq.com/openai/v1
+      - key: LLM_MODEL
+        value: llama-3.3-70b-versatile
+

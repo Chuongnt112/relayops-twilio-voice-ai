@@ -1,0 +1,19 @@
+{
+  "name": "relayops-twilio-voice-ai",
+  "version": "1.0.0",
+  "description": "RelayOps — Autonomous On-Call Incident & Service Dispatch Voice AI Agent built on Twilio ConversationRelay, real-time streaming LLM tool calling, and barge-in cancellation.",
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node tests/test_relay_ops.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT"
+}
+

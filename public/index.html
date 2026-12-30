@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RelayOps — Twilio ConversationRelay Voice AI Commander</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="pulse-dot" id="statusDot"></span>
+      <div>
+        <h1>RelayOps Voice AI</h1>
+        <p class="subtitle">Twilio ConversationRelay · Autonomous On-Call Incident &amp; Dispatch Hotline</p>
+      </div>
+    </div>
+    <div class="metrics-strip">
+      <div class="metric-chip">
+        <span class="metric-label">LLM Engine</span>
+        <strong id="llmModeBadge">Loading...</strong>
+      </div>
+      <div class="metric-chip">
+        <span class="metric-label">TTFA Latency</span>
+        <strong id="latencyMetric">0 ms</strong>
+      </div>
+      <div class="metric-chip">
+        <span class="metric-label">Barge-Ins</span>
+        <strong id="bargeInMetric">0</strong>
+      </div>
+      <div class="metric-chip">
+        <span class="metric-label">Active Calls</span>
+        <strong id="activeCallsMetric">0</strong>
+      </div>
+    </div>
+  </header>
+
+  <main class="layout-grid">
+    <section class="panel simulator-panel">
+      <div class="panel-header">
+        <h2>Live ConversationRelay Console</h2>
+        <div class="call-controls">
+          <button id="btnStartCall" class="btn btn-primary">Start Call</button>
+          <button id="btnInterrupt" class="btn btn-warn" disabled>Barge-In Interrupt</button>
+          <button id="btnEndCall" class="btn btn-danger" disabled>Hang Up</button>
+        </div>
+      </div>
+
+      <div class="quick-prompts">
+        <button class="chip-btn" data-prompt="Our checkout API in Singapore is throwing 502 errors and customers cannot pay!">Report SEV-1 Outage</button>
+        <button class="chip-btn" data-prompt="Can you probe example.com right now?">Live HTTPS Probe</button>
+        <button class="chip-btn" data-prompt="Check open incidents status">Check Open Incidents</button>
+        <button class="chip-btn" data-prompt="Probe 127.0.0.1 internal admin">Test SSRF Guard</button>
+        <button class="chip-btn" data-prompt="Transfer me to a human engineer">Human Handoff</button>
+      </div>
+
+      <div id="transcriptFeed" class="transcript-feed" aria-live="polite">
+        <div class="empty-state">
+          Click <strong>Start Call</strong> to open a live Twilio ConversationRelay WebSocket session (<code>/ws/relay</code>), or dial your configured Twilio hotline number.
+        </div>
+      </div>
+
+      <form id="utteranceForm" class="utterance-bar">
+        <input
+          id="utteranceInput"
+          type="text"
+          placeholder="Speak via Mic or type caller speech..."
+          autocomplete="off"
+          disabled
+        />
+        <button type="button" id="btnMic" class="btn btn-secondary" disabled>Mic</button>
+        <label class="tts-toggle">
+          <input type="checkbox" id="chkSpeak" checked />
+          <span>Voice Audio</span>
+        </label>
+        <button type="submit" id="btnSendUtterance" class="btn btn-primary" disabled>Send Turn</button>
+      </form>
+
+      <div class="dtmf-row">
+        <span class="dtmf-label">DTMF Keypad:</span>
+        <button class="dtmf-btn" data-digit="1" disabled>1 · Open Incidents</button>
+        <button class="dtmf-btn" data-digit="2" disabled>2 · Escalate SEV-1</button>
+        <button class="dtmf-btn" data-digit="0" disabled>0 · Human Handoff</button>
+      </div>
+    </section>
+
+    <aside class="side-stack">
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Active Incident Board</h2>
+          <span class="badge" id="openCountBadge">0 Open</span>
+        </div>
+        <div id="incidentList" class="incident-list"></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Outbound Twilio Call Trigger</h2>
+        </div>
+        <p class="helper-text">
+          Trigger a real outbound ConversationRelay call to a Twilio-verified E.164 phone number (configured via <code>.env</code>).
+        </p>
+        <form id="outboundForm" class="outbound-form">
+          <input id="outboundPhone" type="tel" placeholder="+14155550100" required />
+          <button type="submit" class="btn btn-primary">Place Call</button>
+        </form>
+        <pre id="outboundStatus" class="status-box">Ready. Webhook: POST /twiml</pre>
+      </section>
+
+      <section class="panel">
+        <div class="panel-header">
+          <h2>Live Tool Execution Trace</h2>
+        </div>
+        <div id="toolLog" class="tool-log">
+          <div class="empty-state">No tools executed yet.</div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <script type="module" src="/dashboard.js"></script>
+</body>
+</html>
+
