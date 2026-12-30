@@ -54,6 +54,10 @@ export class OpenAiCompatibleLlmGateway {
       })
 
       for (const call of turnResult.toolCalls) {
+        const cue = this._spokenToolCue(call.function.name)
+        if (cue && !signal?.aborted) {
+          onToken?.(`${cue} `)
+        }
         const parsedArgs = this._safeJsonParse(call.function.arguments)
         const result = await this._tools.execute(call.function.name, parsedArgs, session)
         onTool?.(call.function.name, parsedArgs, result)
@@ -198,6 +202,16 @@ export class OpenAiCompatibleLlmGateway {
         existing.function.arguments += item.function.arguments
       }
     }
+  }
+
+  _spokenToolCue(toolName) {
+    const cues = {
+      create_incident: 'Logging that now.',
+      probe_endpoint_health: 'Running a live probe.',
+      lookup_incident: 'Checking open incidents.',
+      escalate_incident: 'Escalating now.'
+    }
+    return cues[toolName] || ''
   }
 
   _safeJsonParse(raw) {
