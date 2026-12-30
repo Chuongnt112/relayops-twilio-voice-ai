@@ -134,3 +134,4 @@ verifier.run().catch((err) => {
   console.error('LIVE VERIFICATION FAILED:', err.message)
   process.exit(1)
 })
+

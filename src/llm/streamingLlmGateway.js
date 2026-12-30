@@ -49,7 +49,7 @@ export class OpenAiCompatibleLlmGateway {
 
       messages.push({
         role: 'assistant',
-        content: turnResult.text || null,
+        content: turnResult.text || '',
         tool_calls: turnResult.toolCalls
       })
 
@@ -60,6 +60,7 @@ export class OpenAiCompatibleLlmGateway {
         messages.push({
           role: 'tool',
           tool_call_id: call.id,
+          name: call.function.name,
           content: JSON.stringify(result)
         })
       }
@@ -71,6 +72,19 @@ export class OpenAiCompatibleLlmGateway {
   }
 
   async _streamCompletion({ messages, signal, onToken }) {
+    const requestPayload = {
+      model: this._config.llmModel,
+      messages,
+      tools: this._tools.getToolSchemas(),
+      tool_choice: 'auto',
+      temperature: 0.35,
+      max_tokens: 320,
+      stream: true
+    }
+    if (this._config.llmReasoningEffort && this._config.llmBaseUrl.includes('generativelanguage.googleapis.com')) {
+      requestPayload.reasoning_effort = this._config.llmReasoningEffort
+    }
+
     const response = await this._fetch(`${this._config.llmBaseUrl}/chat/completions`, {
       method: 'POST',
       signal,
@@ -78,15 +92,7 @@ export class OpenAiCompatibleLlmGateway {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${this._config.llmApiKey}`
       },
-      body: JSON.stringify({
-        model: this._config.llmModel,
-        messages,
-        tools: this._tools.getToolSchemas(),
-        tool_choice: 'auto',
-        temperature: 0.35,
-        max_tokens: 180,
-        stream: true
-      })
+      body: JSON.stringify(requestPayload)
     })
 
     if (!response.ok || !response.body) {
@@ -181,6 +187,9 @@ export class OpenAiCompatibleLlmGateway {
       const existing = toolCallMap.get(idx)
       if (item.id) {
         existing.id = item.id
+      }
+      if (item.extra_content) {
+        existing.extra_content = item.extra_content
       }
       if (item.function?.name) {
         existing.function.name += item.function.name

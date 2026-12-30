@@ -16,9 +16,11 @@ services:
       - key: TWILIO_TRANSCRIPTION_PROVIDER
         value: Deepgram
       - key: LLM_BASE_URL
-        value: https://api.groq.com/openai/v1
+        value: https://generativelanguage.googleapis.com/v1beta/openai
       - key: LLM_MODEL
-        value: llama-3.3-70b-versatile
+        value: gemini-3.5-flash-lite
+      - key: LLM_REASONING_EFFORT
+        value: none
       - key: TWILIO_VALIDATE_SIGNATURE
         value: "true"
       - key: OUTBOUND_MAX_PER_HOUR
